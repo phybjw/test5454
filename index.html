@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>우리들의 방명록 (연습용)</title>
+  <title>우리들의 방명록 (Firebase 연동)</title>
   <style>
     /* ================= 꾸미기 (CSS) ================= */
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -173,44 +173,72 @@
     </div>
   </div>
 
-  <script>
-    /* =========================================================
-       ⚠️ 이 버전은 파이어베이스(서버)가 없습니다.
-       데이터는 브라우저 메모리에만 잠깐 저장돼서,
-       새로고침하면 모두 사라집니다. (서버가 없으면 저장이 안 되는 걸 체험용)
-       ========================================================= */
+  <!-- ================= 파이어베이스 SDK 추가 ================= -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getFirestore, collection, addDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-analytics.js";
 
-    // 방명록 데이터를 담아둘 배열 (메모리에만 존재)
-    let entries = [];
-    let photoData = null; // 선택한 사진(base64)
+    // 사용자 파이어베이스 설정[cite: 1]
+    const firebaseConfig = {
+      apiKey: "AIzaSyBbaj3X4lp-D2I1RkC2OC79UWGJXyj52gI",
+      authDomain: "test5454-f8886.firebaseapp.com",
+      projectId: "test5454-f8886",
+      storageBucket: "test5454-f8886.firebasestorage.app",
+      messagingSenderId: "1047391890159",
+      appId: "1:1047391890159:web:986f1983d4004a612b091a",
+      measurementId: "G-5FHV5F6PTQ"
+    };
+
+    // 파이어베이스 초기화
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const analytics = getAnalytics(app);
+
+    // 글로벌 스코프에 연결을 위한 변수 및 함수 노출
+    let photoData = null;
     const colors = ["#6a5acd", "#e07a5f", "#3d9970", "#e6a817", "#c0559f", "#2e86de"];
 
-    /* ================= 화면 전환 ================= */
-    function enter() {
-      document.getElementById("cover").classList.remove("active");
-      document.getElementById("board").classList.add("active");
-      window.scrollTo(0, 0);
-    }
-    function goCover() {
-      document.getElementById("board").classList.remove("active");
-      document.getElementById("cover").classList.add("active");
-    }
+    /* ================= 실시간 데이터 가져오기 ================= */
+    // 'entries' 컬렉션의 데이터를 생성일자(timestamp) 내림차순으로 실시간 감시합니다.
+    const q = query(collection(db, "entries"), orderBy("timestamp", "desc"));
+    onSnapshot(q, (snapshot) => {
+      const entries = [];
+      snapshot.forEach((doc) => {
+        entries.push(doc.data());
+      });
+      render(entries);
+    });
 
-    /* ================= 모달 열기/닫기 ================= */
-    function openModal() {
-      document.getElementById("modalBg").classList.add("active");
-    }
-    function closeModal() {
-      document.getElementById("modalBg").classList.remove("active");
-      resetForm();
-    }
-    function resetForm() {
-      document.getElementById("nameInput").value = "";
-      document.getElementById("msgInput").value = "";
-      document.getElementById("fileInput").value = "";
-      document.getElementById("preview").style.display = "none";
-      document.getElementById("statusMsg").textContent = "";
-      photoData = null;
+    /* ================= 방명록 추가 (Firebase 저장) ================= */
+    async function submitEntry() {
+      const name = document.getElementById("nameInput").value.trim();
+      const msg = document.getElementById("msgInput").value.trim();
+      const status = document.getElementById("statusMsg");
+
+      if (!name || !msg) {
+        status.textContent = "이름과 메시지를 모두 입력해주세요.";
+        return;
+      }
+
+      try {
+        status.textContent = "저장 중...";
+        
+        // Firestore 'entries' 컬렉션에 새 문서 추가
+        await addDoc(collection(db, "entries"), {
+          name: name,
+          message: msg,
+          photo: photoData,
+          time: new Date().toLocaleString("ko-KR"),
+          color: colors[Math.floor(Math.random() * colors.length)],
+          timestamp: serverTimestamp() // 정렬을 위한 서버 타임스탬프
+        });
+
+        closeModal();
+      } catch (error) {
+        console.error("Error adding document: ", error);
+        status.textContent = "오류가 발생했습니다. 다시 시도해주세요.";
+      }
     }
 
     /* ================= 사진 선택 & 압축 ================= */
@@ -237,33 +265,43 @@
       reader.readAsDataURL(file);
     }
 
-    /* ================= 방명록 추가 ================= */
-    function submitEntry() {
-      const name = document.getElementById("nameInput").value.trim();
-      const msg = document.getElementById("msgInput").value.trim();
-      const status = document.getElementById("statusMsg");
+    // 함수들을 외부 전역(window) 객체에 매핑 (HTML 인라인 태그 대응)
+    window.submitEntry = submitEntry;
+    window.handleFile = handleFile;
+    window.clearPhotoData = () => { photoData = null; };
+  </script>
 
-      if (!name || !msg) {
-        status.textContent = "이름과 메시지를 모두 입력해주세요.";
-        return;
-      }
-
-      entries.unshift({
-        name: name,
-        message: msg,
-        photo: photoData,
-        time: new Date().toLocaleString("ko-KR"),
-        color: colors[Math.floor(entries.length) % colors.length]
-      });
-
-      closeModal();
-      render();
+  <script>
+    /* ================= 일반 화면 제어 스크립트 ================= */
+    function enter() {
+      document.getElementById("cover").classList.remove("active");
+      document.getElementById("board").classList.add("active");
+      window.scrollTo(0, 0);
+    }
+    function goCover() {
+      document.getElementById("board").classList.remove("active");
+      document.getElementById("cover").classList.add("active");
+    }
+    function openModal() {
+      document.getElementById("modalBg").classList.add("active");
+    }
+    function closeModal() {
+      document.getElementById("modalBg").classList.remove("active");
+      resetForm();
+    }
+    function resetForm() {
+      document.getElementById("nameInput").value = "";
+      document.getElementById("msgInput").value = "";
+      document.getElementById("fileInput").value = "";
+      document.getElementById("preview").style.display = "none";
+      document.getElementById("statusMsg").textContent = "";
+      if(window.clearPhotoData) window.clearPhotoData();
     }
 
     /* ================= 보드 그리기 ================= */
-    function render() {
+    function render(entries) {
       const box = document.getElementById("notes");
-      if (entries.length === 0) {
+      if (!entries || entries.length === 0) {
         box.innerHTML = '<div class="empty">아직 방명록이 없어요.<br>+ 추가하기로 첫 글을 남겨보세요!</div>';
         return;
       }
@@ -284,15 +322,11 @@
           img.className = "note-photo";
           img.src = d.photo;
           img.alt = "첨부 사진";
-          // 사진은 이름 아래, 메시지 위에 넣기
           note.insertBefore(img, note.querySelector(".note-time"));
         }
         box.appendChild(note);
       });
     }
-
-    // 첫 화면 그리기
-    render();
   </script>
 </body>
 </html>
